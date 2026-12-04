@@ -117,6 +117,7 @@ document.addEventListener('DOMContentLoaded', () => {
   cartItems = [];
   updateCartBadge(cartItems);
   setupSearch();
+  setupBrandNavLinks();
   setupChatWidget();
 
   // Waits for Firebase Auth to confirm who is logged in (auth takes a moment on page load)
@@ -346,20 +347,21 @@ function setupSearch() {
     });
   }
 
-  if (searchForm) {
+if (searchForm) {
     searchForm.addEventListener('submit', (e) => {
       e.preventDefault();
-      let query = searchInput.value.toLowerCase().trim();
+      let query = searchInput ? searchInput.value.toLowerCase().trim() : '';
 
       if (searchModal) searchModal.classList.add('hidden');
 
       let featuredSection = document.querySelector('.featured-section');
       if (!query) {
-        if (featuredSection) featuredSection.style.display = 'flex';
-        renderAllBrands();
+        isSearchFiltered = true;
+        clearSearchFilter();
         return;
       }
 
+      isSearchFiltered = true;
       if (featuredSection) featuredSection.style.display = 'none';
 
       let brandMap = {
@@ -382,6 +384,41 @@ function setupSearch() {
   }
 }
 
+let isSearchFiltered = false;
+
+function clearSearchFilter() {
+  if (!isSearchFiltered) return;
+  isSearchFiltered = false;
+
+  let searchInput = document.getElementById('search-input');
+  if (searchInput) searchInput.value = '';
+
+  let featuredSection = document.querySelector('.featured-section');
+  if (featuredSection) featuredSection.style.display = '';
+
+  renderAllBrands();
+}
+
+function setupBrandNavLinks() {
+  let brandIds = ['Gibson', 'Fender', 'Epiphone', 'Kramer', 'PRS'];
+  let navLinks = document.querySelectorAll('.nav-links a[href^="#"]');
+
+  navLinks.forEach((link) => {
+    let targetId = link.getAttribute('href').slice(1);
+    if (!brandIds.includes(targetId)) return;
+
+    link.addEventListener('click', (e) => {
+      if (!isSearchFiltered) return;
+      e.preventDefault();
+      clearSearchFilter();
+
+      let targetSection = document.getElementById(targetId);
+      if (targetSection) {
+        targetSection.scrollIntoView({ behavior: 'smooth' });
+      }
+    });
+  });
+}
 function setupChatWidget() {
   let openChatBtn = document.getElementById('open-chat-btn');
   let closeChatBtn = document.getElementById('close-chat-btn');

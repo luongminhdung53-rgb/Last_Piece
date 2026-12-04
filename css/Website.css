@@ -490,3 +490,7 @@ footer {
 
 .close-chat-btn:hover { color: #fff; }
 .chat-widget-container iframe { flex: 1; border: none; }
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 80px;
+}
