@@ -15,6 +15,9 @@ const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app);
 
+// ============================================================================
+// [AUTH & NAVBAR SYNC] Guards protected pages and updates user/cart UI
+// ============================================================================
 export function requireAuth(callback) {
   onAuthStateChanged(auth, async (user) => {
     if (!user) {
@@ -41,6 +44,9 @@ export function requireAuth(callback) {
   });
 }
 
+// ============================================================================
+// [GETS DATA FROM FIRESTORE] Syncs navbar #cart-count from "carts/{uid}"
+// ============================================================================
 export async function syncCartBadge(uid) {
   const cartCountEl = document.getElementById('cart-count');
   if (!cartCountEl) return;
@@ -56,6 +62,9 @@ export async function syncCartBadge(uid) {
   }
 }
 
+// ============================================================================
+// [SIGNS OUT USER] Ends Firebase Auth session and redirects to Sign_in.html
+// ============================================================================
 export async function handleLogout() {
   try {
     await signOut(auth);

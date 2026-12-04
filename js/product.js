@@ -7,7 +7,6 @@ import {
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-// State variables for the active user, the guitar being viewed, cart items, and quantity picker
 let currentUser = null;
 let currentProduct = null;
 let cartItems = [];
@@ -16,34 +15,35 @@ let feedbackTimer = null;
 
 // Runs once product.html finishes loading
 document.addEventListener('DOMContentLoaded', () => {
-  loadCartFromLocalCache();
+  cartItems = [];
+  updateCartBadge();
   setupQuantityControls();
 
-  // Attach click handler to the "Add to Cart" button
   let addBtn = document.getElementById('add-to-cart-btn');
   if (addBtn) {
     addBtn.addEventListener('click', handleAddToCart);
   }
 
-  // Update navbar and load the signed-in user's cart from Firestore
+  // Reset cached cart on auth change, then load the signed-in user's cart from Firestore
   onAuthStateChanged(auth, async (user) => {
+    cartItems = [];
+    syncLocalCache();
+    updateCartBadge();
+
     currentUser = user || null;
     updateNavbarUser(currentUser);
 
     if (currentUser) {
       await loadCartFromFirestore(currentUser.uid);
-    } else {
-      loadCartFromLocalCache();
     }
     updateCartBadge();
   });
 
-  // Fetch the specific guitar's details from Firestore
   loadProductFromFirestore();
 });
 
 // ============================================================================
-// [PUTS DATA OUT TO WEBSITE] Updates the navbar button (user name or Sign In)
+// [PUTS DATA OUT TO WEBSITE] Updates navbar auth link (user name or Sign In)
 // ============================================================================
 function updateNavbarUser(user) {
   let authContainer = document.getElementById('nav-auth-container');
@@ -65,7 +65,6 @@ function updateNavbarUser(user) {
   `;
 }
 
-// Ensures price and quantity are stored as clean numbers
 function normalizeCartItems(items) {
   if (!Array.isArray(items)) return [];
   return items.map((item) => ({
@@ -75,25 +74,16 @@ function normalizeCartItems(items) {
   }));
 }
 
-// Reads cached cart items from browser localStorage
-function loadCartFromLocalCache() {
-  let savedCart = JSON.parse(localStorage.getItem('guitarentCart'))
-    || JSON.parse(localStorage.getItem('cart'))
-    || [];
-  cartItems = normalizeCartItems(savedCart);
-  updateCartBadge();
-}
-
-// Saves current cart items into browser localStorage
 function syncLocalCache() {
   localStorage.setItem('guitarentCart', JSON.stringify(cartItems));
   localStorage.setItem('cart', JSON.stringify(cartItems));
 }
 
 // ============================================================================
-// [GETS DATA FROM FIRESTORE] Loads the user's existing cart from "carts/{uid}"
+// [GETS DATA FROM FIRESTORE] Loads user cart items from "carts/{uid}"
 // ============================================================================
 async function loadCartFromFirestore(uid) {
+  if (!uid) return;
   try {
     let cartRef = doc(db, 'carts', uid);
     let cartSnap = await getDoc(cartRef);
@@ -101,9 +91,12 @@ async function loadCartFromFirestore(uid) {
     if (cartSnap.exists()) {
       let data = cartSnap.data();
       cartItems = normalizeCartItems(data.items);
-      syncLocalCache();
-      updateCartBadge();
+    } else {
+      cartItems = [];
     }
+
+    syncLocalCache();
+    updateCartBadge();
   } catch (error) {
     console.error("Failed to load user cart:", error.code, error.message);
   }
@@ -117,6 +110,7 @@ async function saveCartToFirestore(uid, items) {
   try {
     let cartRef = doc(db, 'carts', uid);
     await setDoc(cartRef, {
+      userId: uid,
       items: items,
       updatedAt: serverTimestamp()
     }, { merge: true });
@@ -137,10 +131,9 @@ function updateCartBadge() {
 }
 
 // ============================================================================
-// [GETS DATA FROM FIRESTORE] Reads ?id=...&brand=... from URL and fetches guitar
+// [GETS DATA FROM FIRESTORE] Fetches guitar details using ?id=...&brand=...
 // ============================================================================
 async function loadProductFromFirestore() {
-  // Read query parameters from the URL (e.g., product.html?id=gibson-1&brand=Gibson)
   let params = new URLSearchParams(window.location.search);
   let productId = params.get('id');
   let brandParam = params.get('brand');
@@ -153,7 +146,6 @@ async function loadProductFromFirestore() {
     return;
   }
 
-  // If brand is in the URL, check only that collection; otherwise check all 5 brand collections
   let brandsToCheck = brandParam
     ? [brandParam]
     : ['Gibson', 'Fender', 'Epiphone', 'Kramer', 'PRS'];
@@ -182,7 +174,6 @@ async function loadProductFromFirestore() {
       return;
     }
 
-    // [PUTS DATA OUT TO WEBSITE] Fill the product page elements and reveal the view
     renderProductDetails(currentProduct);
 
     if (loadingBox) loadingBox.classList.add('is-hidden');
@@ -196,7 +187,7 @@ async function loadProductFromFirestore() {
 }
 
 // ============================================================================
-// [PUTS DATA OUT TO WEBSITE] Injects guitar brand, name, price, desc, and image
+// [PUTS DATA OUT TO WEBSITE] Renders guitar details onto product.html
 // ============================================================================
 function renderProductDetails(guitar) {
   document.title = `${guitar.name} - Guitarent`;
@@ -221,7 +212,6 @@ function renderProductDetails(guitar) {
   }
 }
 
-// Connects the "-" and "+" buttons to adjust selectedQty before adding to cart
 function setupQuantityControls() {
   let minusBtn = document.getElementById('qty-minus');
   let plusBtn = document.getElementById('qty-plus');
@@ -244,13 +234,15 @@ function setupQuantityControls() {
   }
 }
 
+// ============================================================================
+// [WRITES DATA TO FIRESTORE] Adds selected guitar to cart & syncs "carts/{uid}"
+// ============================================================================
 async function handleAddToCart() {
   if (!currentProduct) return;
 
   let addBtn = document.getElementById('add-to-cart-btn');
   let feedbackEl = document.getElementById('cart-feedback');
 
-  // Disable immediately on click and show feedback right away
   if (addBtn) {
     addBtn.disabled = true;
     addBtn.style.backgroundColor = '#2e7d32';
@@ -279,16 +271,13 @@ async function handleAddToCart() {
     }
   }, 1000);
 
-  // Check if this exact guitar is already in the cart
   let existingIndex = cartItems.findIndex(
     (item) => item.id === currentProduct.id && item.brand === currentProduct.brand
   );
 
   if (existingIndex !== -1) {
-    // Increase quantity if already present
     cartItems[existingIndex].quantity = (Number(cartItems[existingIndex].quantity) || 1) + selectedQty;
   } else {
-    // Otherwise push a new item entry into cartItems
     cartItems.push({
       id: currentProduct.id,
       brand: currentProduct.brand,
@@ -299,12 +288,10 @@ async function handleAddToCart() {
     });
   }
 
-  // Save locally, update navbar badge, and sync to Firestore
   syncLocalCache();
   updateCartBadge();
 
   if (currentUser) {
     await saveCartToFirestore(currentUser.uid, cartItems);
   }
-
 }

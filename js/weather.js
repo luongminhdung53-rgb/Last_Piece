@@ -6,7 +6,6 @@ const API_KEY = "f7621194aa6137394a5d542626439a34";
 // Redirects to Sign_in.html if no user is logged in
 requireAuth();
 
-// Grab the form, search input, GPS button, and result display elements from weather.html
 const weatherForm = document.getElementById("weather-form");
 const locationInput = document.getElementById("location-input");
 const deviceLocationBtn = document.getElementById("device-location-btn");
@@ -16,7 +15,9 @@ const cityName = document.getElementById("city-name");
 const temperature = document.getElementById("temperature");
 const weatherDesc = document.getElementById("weather-desc");
 
-// When the user types a city name and submits, build the API URL and fetch weather
+// ============================================================================
+// [READS USER INPUT & GEOLOCATION] Triggers weather lookup by city or GPS
+// ============================================================================
 weatherForm.addEventListener("submit", (e) => {
   e.preventDefault();
   const location = locationInput.value.trim();
@@ -26,7 +27,6 @@ weatherForm.addEventListener("submit", (e) => {
   }
 });
 
-// When the user clicks "Use My Location", get GPS coordinates and fetch weather for them
 deviceLocationBtn.addEventListener("click", () => {
   if (navigator.geolocation) {
     navigator.geolocation.getCurrentPosition(

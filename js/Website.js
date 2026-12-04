@@ -4,8 +4,8 @@ import { auth, db } from './firebase-config.js';
 import { onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 // Import Firestore functions:
 // - collection & getDocs: read multiple documents inside a collection (e.g., all guitars in "Gibson")
-// - doc & getDoc: read one specific document by path (e.g., "carts/{userId}")
-import { collection, doc, getDoc, getDocs } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+// - doc & getDoc & setDoc: read/write specific documents by path (e.g., "carts/{userId}")
+import { collection, doc, getDoc, getDocs, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // Arrays holding guitars fetched from each brand collection in Firestore
 let gibsonGuitars = [];
@@ -68,16 +68,6 @@ function updateCartBadge(items = cartItems) {
   }
 }
 
-// Reads any cached cart from localStorage immediately on page load before Firestore responds
-function loadCartFromLocalCache() {
-  let savedCart = JSON.parse(localStorage.getItem('guitarentCart'))
-    || JSON.parse(localStorage.getItem('cart'))
-    || [];
-  cartItems = normalizeCartItems(savedCart);
-  // Show cached count right away
-  updateCartBadge(cartItems);
-}
-
 // ============================================================================
 // [GETS DATA FROM FIRESTORE] Reads the signed-in user's cart from "carts/{uid}"
 // ============================================================================
@@ -89,13 +79,15 @@ async function loadCartFromFirestore(uid) {
     // Fetch the document snapshot from Firestore
     let cartSnap = await getDoc(cartRef);
 
-    // If the user has a cart document in Firestore, extract its `items` array
     if (cartSnap.exists()) {
       let data = cartSnap.data();
       cartItems = normalizeCartItems(data.items);
-      // Keep localStorage in sync with Firestore's latest cart
-      syncLocalCartCache(cartItems);
+    } else {
+      cartItems = [];
     }
+
+    // Keep localStorage in sync with this user's Firestore cart (or empty if none)
+    syncLocalCartCache(cartItems);
     // [PUTS DATA OUT TO WEBSITE] Refresh #cart-count with Firestore's cart total
     updateCartBadge(cartItems);
   } catch (error) {
@@ -103,14 +95,37 @@ async function loadCartFromFirestore(uid) {
   }
 }
 
+// ============================================================================
+// [WRITES DATA TO FIRESTORE] Links and saves user cart items to "carts/{uid}"
+// ============================================================================
+async function saveCartToFirestore(uid, items) {
+  if (!uid) return;
+  try {
+    let cartRef = doc(db, 'carts', uid);
+    await setDoc(cartRef, {
+      userId: uid,
+      items: items,
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+  } catch (error) {
+    console.error("Failed to save cart to Firestore:", error.code, error.message);
+  }
+}
+
 // Runs once the HTML document is parsed
 document.addEventListener('DOMContentLoaded', () => {
-  loadCartFromLocalCache();
+  cartItems = [];
+  updateCartBadge(cartItems);
   setupSearch();
   setupChatWidget();
 
   // Waits for Firebase Auth to confirm who is logged in (auth takes a moment on page load)
   onAuthStateChanged(auth, async (user) => {
+    // Reset any previous account's cached cart right away before loading the active user
+    cartItems = [];
+    syncLocalCartCache(cartItems);
+    updateCartBadge(cartItems);
+
     // Redirect to login page if nobody is signed in
     if (!user) {
       window.location.href = 'Sign_in.html';

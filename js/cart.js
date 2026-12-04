@@ -13,13 +13,14 @@ let cartItems = [];
 let currentUser = null;
 let pendingOrderTotals = null;
 
+// Runs once cart.html finishes loading
 document.addEventListener('DOMContentLoaded', () => {
   watchNavbarChanges();
   renderCart();
   updateCartBadge();
 
+  // Clear previous session cart on auth change, redirect if signed out, or load user's cart
   onAuthStateChanged(auth, async (user) => {
-    // Clear previous session's in-memory & cached cart immediately on auth change
     cartItems = [];
     syncLocalCache();
     renderCart();
@@ -48,6 +49,9 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 });
 
+// ============================================================================
+// [GETS DATA FROM FIRESTORE] Loads cart items for the active user from "carts/{uid}"
+// ============================================================================
 async function loadCartFromFirestore(uid) {
   try {
     const cartRef = doc(db, 'carts', uid);
@@ -68,6 +72,9 @@ async function loadCartFromFirestore(uid) {
   }
 }
 
+// ============================================================================
+// [PUTS DATA OUT TO WEBSITE] Updates navbar user link and cart badge count
+// ============================================================================
 function updateNavbarUser(user) {
   const authContainer = document.getElementById('nav-auth-container');
   if (!authContainer) return;
@@ -108,6 +115,9 @@ function loadFromLocalCache() {
   updateCartBadge();
 }
 
+// ============================================================================
+// [WRITES DATA TO FIRESTORE] Persists cart items to "carts/{uid}"
+// ============================================================================
 async function saveCartToFirestore(uid, items) {
   if (!uid) return;
   try {
@@ -126,6 +136,9 @@ function syncLocalCache() {
   localStorage.setItem('cart', JSON.stringify(cartItems));
 }
 
+// ============================================================================
+// [PUTS DATA OUT TO WEBSITE] Renders cart item cards, empty state, and subtotal
+// ============================================================================
 function renderCart() {
   const emptyMsg = document.getElementById('empty-cart-msg');
   const itemsContainer = document.getElementById('cart-items-container');
@@ -216,6 +229,23 @@ function getCartTotals() {
   return { totalAmount, totalQuantity };
 }
 
+function resolveCustomerIdentity(userData = {}) {
+  const fullName =
+    (typeof userData.fullName === 'string' && userData.fullName.trim()) ||
+    (currentUser?.displayName && currentUser.displayName.trim()) ||
+    (currentUser?.email ? currentUser.email.split('@')[0] : 'Customer');
+
+  const email =
+    (currentUser?.email && currentUser.email.trim()) ||
+    (typeof userData.email === 'string' && userData.email.trim()) ||
+    '';
+
+  return { fullName, email };
+}
+
+// ============================================================================
+// [GETS DATA FROM FIRESTORE] Checks "users/{uid}" for saved phone & address
+// ============================================================================
 async function handleCheckoutClick() {
   if (!currentUser || cartItems.length === 0) return;
 
@@ -227,13 +257,32 @@ async function handleCheckoutClick() {
     const userSnap = await getDoc(userRef);
     const userData = userSnap.exists() ? userSnap.data() : {};
 
-    const hasValidPhone = typeof userData.phone === 'number' && Number.isSafeInteger(userData.phone) && userData.phone > 0;
-    const hasAddress = typeof userData.shippingAddress === 'string' && userData.shippingAddress.trim().length > 0;
+    const hasValidPhone =
+      typeof userData.phone === 'number' &&
+      Number.isSafeInteger(userData.phone) &&
+      userData.phone > 0;
+    const hasAddress =
+      typeof userData.shippingAddress === 'string' &&
+      userData.shippingAddress.trim().length > 0;
 
     pendingOrderTotals = getCartTotals();
 
     if (hasValidPhone && hasAddress) {
-      await finalizeOrder(userData.phone, userData.shippingAddress.trim(), pendingOrderTotals.totalAmount);
+      const { fullName, email } = resolveCustomerIdentity(userData);
+
+      await setDoc(userRef, {
+        fullName,
+        email,
+        updatedAt: serverTimestamp()
+      }, { merge: true });
+
+      await finalizeOrder({
+        fullName,
+        email,
+        phone: userData.phone,
+        shippingAddress: userData.shippingAddress.trim(),
+        totalAmount: pendingOrderTotals.totalAmount
+      });
     } else {
       const shippingBox = document.getElementById('shipping-form-box');
       if (shippingBox) {
@@ -247,6 +296,9 @@ async function handleCheckoutClick() {
   }
 }
 
+// ============================================================================
+// [WRITES DATA TO FIRESTORE] Saves first-time shipping info to "users/{uid}"
+// ============================================================================
 async function handleShippingSubmit(e) {
   e.preventDefault();
   if (!currentUser || cartItems.length === 0) return;
@@ -270,9 +322,15 @@ async function handleShippingSubmit(e) {
 
   try {
     const userRef = doc(db, 'users', currentUser.uid);
+    const userSnap = await getDoc(userRef);
+    const existingData = userSnap.exists() ? userSnap.data() : {};
+    const { fullName, email } = resolveCustomerIdentity(existingData);
+
     await setDoc(userRef, {
+      fullName,
+      email,
       phone: phoneNumber,
-      shippingAddress: shippingAddress,
+      shippingAddress,
       updatedAt: serverTimestamp()
     }, { merge: true });
 
@@ -280,21 +338,32 @@ async function handleShippingSubmit(e) {
     if (shippingBox) shippingBox.style.display = 'none';
 
     const totals = pendingOrderTotals || getCartTotals();
-    await finalizeOrder(phoneNumber, shippingAddress, totals.totalAmount);
+    await finalizeOrder({
+      fullName,
+      email,
+      phone: phoneNumber,
+      shippingAddress,
+      totalAmount: totals.totalAmount
+    });
   } catch (error) {
     console.error("Saving shipping details failed:", error.code, error.message);
     alert("Could not save delivery details: " + error.message);
   }
 }
 
-async function finalizeOrder(phoneNumber, shippingAddress, totalAmount) {
+// ============================================================================
+// [WRITES DATA TO FIRESTORE] Creates order in "orders" and clears the cart
+// ============================================================================
+async function finalizeOrder({ fullName, email, phone, shippingAddress, totalAmount }) {
   const ordersRef = collection(db, 'orders');
   await addDoc(ordersRef, {
     userId: currentUser.uid,
+    fullName,
+    email,
+    phone,
+    shippingAddress,
     items: cartItems,
-    totalAmount: totalAmount,
-    phone: phoneNumber,
-    shippingAddress: shippingAddress,
+    totalAmount,
     status: 'Completed',
     createdAt: serverTimestamp()
   });

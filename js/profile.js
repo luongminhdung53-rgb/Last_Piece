@@ -13,17 +13,21 @@ import {
 
 let currentUser = null;
 
+// Runs once profile.html finishes loading
 document.addEventListener('DOMContentLoaded', () => {
   const nameInput = document.getElementById('profile-fullname');
   const emailInput = document.getElementById('profile-email');
   const phoneInput = document.getElementById('profile-phone');
+  const addressInput = document.getElementById('profile-address');
   const displayNameEl = document.getElementById('display-name');
   const displayEmailEl = document.getElementById('display-email');
   const avatarInitialsEl = document.getElementById('avatar-initials');
   const profileForm = document.getElementById('profile-form');
   const logoutBtn = document.getElementById('logout-btn');
 
-  // Attach form submit listener once to avoid duplicate writes/alerts
+  // ============================================================================
+  // [WRITES DATA TO FIRESTORE] Saves profile changes to Auth and "users/{uid}"
+  // ============================================================================
   if (profileForm) {
     profileForm.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -33,6 +37,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const email = emailInput ? emailInput.value.trim() : (currentUser.email || '');
       const rawPhone = phoneInput ? phoneInput.value.replace(/\D/g, '') : '';
       const phoneValue = rawPhone ? Number(rawPhone) : null;
+      const shippingAddress = addressInput ? addressInput.value.trim() : '';
 
       if (!newName) {
         alert('Please enter your full name.');
@@ -52,6 +57,7 @@ document.addEventListener('DOMContentLoaded', () => {
           fullName: newName,
           email: email,
           phone: phoneValue,
+          shippingAddress: shippingAddress,
           updatedAt: serverTimestamp()
         }, { merge: true });
 
@@ -68,7 +74,6 @@ document.addEventListener('DOMContentLoaded', () => {
     logoutBtn.addEventListener('click', handleLogout);
   }
 
-  // Auth guard without calling requireAuth() so #logout-btn stays intact
   onAuthStateChanged(auth, async (user) => {
     if (!user) {
       currentUser = null;
@@ -86,19 +91,18 @@ document.addEventListener('DOMContentLoaded', () => {
       emailInput.value = fallbackEmail;
       emailInput.readOnly = true;
     }
+    if (addressInput) addressInput.value = '';
     renderIdentityUI(fallbackName, fallbackEmail, displayNameEl, displayEmailEl, avatarInitialsEl);
 
-    // Sync cart badge from Firestore carts/{uid}
     await syncCartBadge(user.uid);
-
-    // Load saved profile fields from Firestore users/{uid}
-    await loadUserProfile(user.uid, nameInput, emailInput, phoneInput, displayNameEl, displayEmailEl, avatarInitialsEl);
-
-    // Load user's order history from Firestore orders
+    await loadUserProfile(user.uid, nameInput, emailInput, phoneInput, addressInput, displayNameEl, displayEmailEl, avatarInitialsEl);
     await loadOrderHistory(user.uid);
   });
 });
 
+// ============================================================================
+// [PUTS DATA OUT TO WEBSITE] Updates profile card name, email, and initials
+// ============================================================================
 function renderIdentityUI(name, email, displayNameEl, displayEmailEl, avatarInitialsEl) {
   const safeName = name || 'Guitarist';
   if (displayNameEl) displayNameEl.textContent = safeName;
@@ -106,7 +110,10 @@ function renderIdentityUI(name, email, displayNameEl, displayEmailEl, avatarInit
   if (avatarInitialsEl) avatarInitialsEl.textContent = safeName.charAt(0).toUpperCase();
 }
 
-async function loadUserProfile(uid, nameInput, emailInput, phoneInput, displayNameEl, displayEmailEl, avatarInitialsEl) {
+// ============================================================================
+// [GETS DATA FROM FIRESTORE] Loads saved profile fields from "users/{uid}"
+// ============================================================================
+async function loadUserProfile(uid, nameInput, emailInput, phoneInput, addressInput, displayNameEl, displayEmailEl, avatarInitialsEl) {
   try {
     const userRef = doc(db, 'users', uid);
     const snap = await getDoc(userRef);
@@ -121,6 +128,9 @@ async function loadUserProfile(uid, nameInput, emailInput, phoneInput, displayNa
     if (phoneInput) {
       phoneInput.value = (data.phone !== null && data.phone !== undefined) ? String(data.phone) : '';
     }
+    if (addressInput) {
+      addressInput.value = typeof data.shippingAddress === 'string' ? data.shippingAddress : '';
+    }
 
     renderIdentityUI(resolvedName, resolvedEmail, displayNameEl, displayEmailEl, avatarInitialsEl);
   } catch (error) {
@@ -128,6 +138,9 @@ async function loadUserProfile(uid, nameInput, emailInput, phoneInput, displayNa
   }
 }
 
+// ============================================================================
+// [GETS DATA FROM FIRESTORE & PUTS DATA OUT TO WEBSITE] Loads & shows orders
+// ============================================================================
 async function loadOrderHistory(uid) {
   const ordersListEl = document.getElementById('orders-list');
   if (!ordersListEl) return;
@@ -146,7 +159,6 @@ async function loadOrderHistory(uid) {
       orders.push({ id: docSnap.id, ...docSnap.data() });
     });
 
-    // Sort newest first on the client so no composite Firestore index is required right away
     orders.sort((a, b) => {
       const aTime = a.createdAt?.toMillis ? a.createdAt.toMillis() : 0;
       const bTime = b.createdAt?.toMillis ? b.createdAt.toMillis() : 0;
