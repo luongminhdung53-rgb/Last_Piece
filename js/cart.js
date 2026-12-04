@@ -9,20 +9,24 @@ import {
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-// Holds the items currently in the shopping cart and the signed-in user
 let cartItems = [];
 let currentUser = null;
+let pendingOrderTotals = null;
 
-// Runs once cart.html finishes loading
 document.addEventListener('DOMContentLoaded', () => {
-  // Show locally cached cart items right away so the screen isn't blank while waiting on Firestore
-  loadFromLocalCache();
-  // Keep the cart count badge accurate if the navbar re-renders
   watchNavbarChanges();
+  renderCart();
+  updateCartBadge();
 
-  // Confirm who is signed in, update the navbar, and load their Firestore cart
   onAuthStateChanged(auth, async (user) => {
+    // Clear previous session's in-memory & cached cart immediately on auth change
+    cartItems = [];
+    syncLocalCache();
+    renderCart();
+    updateCartBadge();
+
     if (!user) {
+      currentUser = null;
       window.location.href = 'Sign_in.html';
       return;
     }
@@ -33,21 +37,42 @@ document.addEventListener('DOMContentLoaded', () => {
     updateCartBadge();
   });
 
-  // Hook up the Checkout button
-  let checkoutBtn = document.getElementById('checkout-btn');
+  const checkoutBtn = document.getElementById('checkout-btn');
   if (checkoutBtn) {
-    checkoutBtn.addEventListener('click', handleCheckout);
+    checkoutBtn.addEventListener('click', handleCheckoutClick);
+  }
+
+  const shippingForm = document.getElementById('shipping-details-form');
+  if (shippingForm) {
+    shippingForm.addEventListener('submit', handleShippingSubmit);
   }
 });
 
-// ============================================================================
-// [PUTS DATA OUT TO WEBSITE] Replaces "Sign In" button with the user's name
-// ============================================================================
+async function loadCartFromFirestore(uid) {
+  try {
+    const cartRef = doc(db, 'carts', uid);
+    const cartSnap = await getDoc(cartRef);
+
+    if (cartSnap.exists()) {
+      const data = cartSnap.data();
+      cartItems = normalizeCartItems(data.items);
+    } else {
+      cartItems = [];
+    }
+
+    syncLocalCache();
+    renderCart();
+    updateCartBadge();
+  } catch (error) {
+    console.error("Failed to load cart from Firestore:", error.code, error.message);
+  }
+}
+
 function updateNavbarUser(user) {
-  let authContainer = document.getElementById('nav-auth-container');
+  const authContainer = document.getElementById('nav-auth-container');
   if (!authContainer) return;
 
-  let displayName = user.displayName
+  const displayName = user.displayName
     ? user.displayName.split(' ')[0]
     : user.email.split('@')[0];
 
@@ -58,7 +83,6 @@ function updateNavbarUser(user) {
   `;
 }
 
-// Ensures price and quantity are always numbers so math calculations never break
 function normalizeCartItems(items) {
   if (!Array.isArray(items)) return [];
   return items.map((item) => ({
@@ -68,10 +92,9 @@ function normalizeCartItems(items) {
   }));
 }
 
-// Reads cached cart items from browser localStorage and renders them immediately
 function loadFromLocalCache() {
-  let savedGuitarentCart = JSON.parse(localStorage.getItem('guitarentCart'));
-  let savedGenericCart = JSON.parse(localStorage.getItem('cart'));
+  const savedGuitarentCart = JSON.parse(localStorage.getItem('guitarentCart'));
+  const savedGenericCart = JSON.parse(localStorage.getItem('cart'));
 
   if (Array.isArray(savedGuitarentCart) && savedGuitarentCart.length > 0) {
     cartItems = normalizeCartItems(savedGuitarentCart);
@@ -85,41 +108,10 @@ function loadFromLocalCache() {
   updateCartBadge();
 }
 
-// ============================================================================
-// [GETS DATA FROM FIRESTORE] Fetches the user's cart from "carts/{uid}"
-// ============================================================================
-async function loadCartFromFirestore(uid) {
-  try {
-    let cartRef = doc(db, 'carts', uid);
-    let cartSnap = await getDoc(cartRef);
-
-    if (cartSnap.exists()) {
-      // Use the saved items from Firestore
-      let data = cartSnap.data();
-      cartItems = normalizeCartItems(data.items);
-    } else if (cartItems.length > 0) {
-      // If Firestore has no cart yet, upload the local cache up to Firestore
-      await saveCartToFirestore(uid, cartItems);
-    } else {
-      cartItems = [];
-    }
-
-    // Update localStorage and redraw the cart UI
-    syncLocalCache();
-    renderCart();
-    updateCartBadge();
-  } catch (error) {
-    console.error("Failed to load cart from Firestore:", error.code, error.message);
-  }
-}
-
-// ============================================================================
-// [WRITES DATA TO FIRESTORE] Saves the updated cart array to "carts/{uid}"
-// ============================================================================
 async function saveCartToFirestore(uid, items) {
   if (!uid) return;
   try {
-    let cartRef = doc(db, 'carts', uid);
+    const cartRef = doc(db, 'carts', uid);
     await setDoc(cartRef, {
       items: items,
       updatedAt: serverTimestamp()
@@ -129,24 +121,19 @@ async function saveCartToFirestore(uid, items) {
   }
 }
 
-// Mirrors cartItems into browser localStorage
 function syncLocalCache() {
   localStorage.setItem('guitarentCart', JSON.stringify(cartItems));
   localStorage.setItem('cart', JSON.stringify(cartItems));
 }
 
-// ============================================================================
-// [PUTS DATA OUT TO WEBSITE] Builds the HTML list of cart items and subtotal
-// ============================================================================
 function renderCart() {
-  let emptyMsg = document.getElementById('empty-cart-msg');
-  let itemsContainer = document.getElementById('cart-items-container');
-  let summaryBox = document.getElementById('cart-summary');
-  let subtotalEl = document.getElementById('cart-subtotal');
+  const emptyMsg = document.getElementById('empty-cart-msg');
+  const itemsContainer = document.getElementById('cart-items-container');
+  const summaryBox = document.getElementById('cart-summary');
+  const subtotalEl = document.getElementById('cart-subtotal');
 
   if (!itemsContainer) return;
 
-  // If the cart is empty, show the empty message and hide the checkout box
   if (cartItems.length === 0) {
     if (emptyMsg) emptyMsg.style.display = 'block';
     itemsContainer.innerHTML = '';
@@ -157,12 +144,11 @@ function renderCart() {
   if (emptyMsg) emptyMsg.style.display = 'none';
   if (summaryBox) summaryBox.style.display = 'block';
 
-  // Build a row card for each item and add up the subtotal
   let subtotal = 0;
   itemsContainer.innerHTML = cartItems.map((item, index) => {
-    let qty = Number(item.quantity) || 1;
-    let itemTotal = Number(item.price) * qty;
-    let imageSrc = item.img || item.image || item.url || '';
+    const qty = Number(item.quantity) || 1;
+    const itemTotal = Number(item.price) * qty;
+    const imageSrc = item.img || item.image || item.url || '';
     subtotal += itemTotal;
 
     return `
@@ -189,11 +175,9 @@ function renderCart() {
     `;
   }).join('');
 
-  // Display the calculated dollar subtotal on the page
   if (subtotalEl) subtotalEl.textContent = `$${subtotal.toLocaleString()}`;
 }
 
-// Increases or decreases an item's quantity (removes it if quantity drops to 0)
 window.changeItemQty = async function(index, change) {
   if (!cartItems[index]) return;
   cartItems[index].quantity = (Number(cartItems[index].quantity) || 1) + change;
@@ -205,13 +189,11 @@ window.changeItemQty = async function(index, change) {
   await saveAndRender();
 };
 
-// Deletes an item completely when the user clicks "Remove"
 window.removeCartItem = async function(index) {
   cartItems.splice(index, 1);
   await saveAndRender();
 };
 
-// Saves changes locally, updates the webpage UI, and syncs to Firestore
 async function saveAndRender() {
   syncLocalCache();
   renderCart();
@@ -222,64 +204,128 @@ async function saveAndRender() {
   }
 }
 
-// ============================================================================
-// [WRITES ORDER TO FIRESTORE] Saves completed order under "users/{uid}/orders"
-// ============================================================================
-async function handleCheckout() {
-  if (cartItems.length === 0) return;
-
-  let subtotal = cartItems.reduce((sum, item) => {
+function getCartTotals() {
+  const totalAmount = cartItems.reduce((sum, item) => {
     return sum + (Number(item.price) || 0) * (Number(item.quantity) || 1);
   }, 0);
 
-  let totalQuantity = cartItems.reduce((sum, item) => {
+  const totalQuantity = cartItems.reduce((sum, item) => {
     return sum + (Number(item.quantity) || 1);
   }, 0);
 
-  try {
-    if (currentUser) {
-      // Save a receipt of this order in the user's orders subcollection
-      let ordersRef = collection(db, 'users', currentUser.uid, 'orders');
-      await addDoc(ordersRef, {
-        items: cartItems,
-        subtotal: subtotal,
-        totalQuantity: totalQuantity,
-        status: 'Completed',
-        createdAt: serverTimestamp()
-      });
-    }
+  return { totalAmount, totalQuantity };
+}
 
-    // Empty the cart locally and in Firestore, then return to the main store
-    cartItems = [];
-    await saveAndRender();
-    alert('Order placed successfully!');
-    window.location.href = 'index.html';
+async function handleCheckoutClick() {
+  if (!currentUser || cartItems.length === 0) return;
+
+  const successBox = document.getElementById('checkout-success-box');
+  if (successBox) successBox.style.display = 'none';
+
+  try {
+    const userRef = doc(db, 'users', currentUser.uid);
+    const userSnap = await getDoc(userRef);
+    const userData = userSnap.exists() ? userSnap.data() : {};
+
+    const hasValidPhone = typeof userData.phone === 'number' && Number.isSafeInteger(userData.phone) && userData.phone > 0;
+    const hasAddress = typeof userData.shippingAddress === 'string' && userData.shippingAddress.trim().length > 0;
+
+    pendingOrderTotals = getCartTotals();
+
+    if (hasValidPhone && hasAddress) {
+      await finalizeOrder(userData.phone, userData.shippingAddress.trim(), pendingOrderTotals.totalAmount);
+    } else {
+      const shippingBox = document.getElementById('shipping-form-box');
+      if (shippingBox) {
+        shippingBox.style.display = 'block';
+        shippingBox.scrollIntoView({ behavior: 'smooth' });
+      }
+    }
   } catch (error) {
-    console.error("Checkout failed:", error.code, error.message);
-    alert("Could not complete checkout: " + error.message);
+    console.error("Checkout check failed:", error.code, error.message);
+    alert("Could not start checkout: " + error.message);
   }
 }
 
-// ============================================================================
-// [PUTS DATA OUT TO WEBSITE] Updates the Cart (X) badge in the navbar
-// ============================================================================
+async function handleShippingSubmit(e) {
+  e.preventDefault();
+  if (!currentUser || cartItems.length === 0) return;
+
+  const phoneInput = document.getElementById('checkout-phone');
+  const addressInput = document.getElementById('checkout-address');
+
+  const rawDigits = phoneInput ? phoneInput.value.replace(/\D/g, '') : '';
+  const phoneNumber = rawDigits ? Number(rawDigits) : null;
+  const shippingAddress = addressInput ? addressInput.value.trim() : '';
+
+  if (!phoneNumber || !Number.isSafeInteger(phoneNumber)) {
+    alert('Please enter a valid numeric phone number.');
+    return;
+  }
+
+  if (!shippingAddress) {
+    alert('Please enter a shipping address.');
+    return;
+  }
+
+  try {
+    const userRef = doc(db, 'users', currentUser.uid);
+    await setDoc(userRef, {
+      phone: phoneNumber,
+      shippingAddress: shippingAddress,
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+
+    const shippingBox = document.getElementById('shipping-form-box');
+    if (shippingBox) shippingBox.style.display = 'none';
+
+    const totals = pendingOrderTotals || getCartTotals();
+    await finalizeOrder(phoneNumber, shippingAddress, totals.totalAmount);
+  } catch (error) {
+    console.error("Saving shipping details failed:", error.code, error.message);
+    alert("Could not save delivery details: " + error.message);
+  }
+}
+
+async function finalizeOrder(phoneNumber, shippingAddress, totalAmount) {
+  const ordersRef = collection(db, 'orders');
+  await addDoc(ordersRef, {
+    userId: currentUser.uid,
+    items: cartItems,
+    totalAmount: totalAmount,
+    phone: phoneNumber,
+    shippingAddress: shippingAddress,
+    status: 'Completed',
+    createdAt: serverTimestamp()
+  });
+
+  pendingOrderTotals = null;
+  cartItems = [];
+  await saveAndRender();
+
+  const successBox = document.getElementById('checkout-success-box');
+  if (successBox) {
+    successBox.style.display = 'block';
+    successBox.scrollIntoView({ behavior: 'smooth' });
+  }
+}
+
 function updateCartBadge() {
-  let totalQty = cartItems.reduce((sum, item) => sum + (Number(item.quantity) || 1), 0);
-  let badge = document.getElementById('cart-count');
+  const totalQty = cartItems.reduce((sum, item) => sum + (Number(item.quantity) || 1), 0);
+  const badge = document.getElementById('cart-count');
   if (badge) {
     badge.textContent = totalQty;
   }
 }
 
-// Watches the navbar for DOM changes and ensures #cart-count never resets accidentally
 function watchNavbarChanges() {
-  let authContainer = document.getElementById('nav-auth-container');
-  let badge = document.getElementById('cart-count');
+  const authContainer = document.getElementById('nav-auth-container');
+  const badge = document.getElementById('cart-count');
 
   if (!authContainer || !badge) return;
 
-  let observer = new MutationObserver(() => {
-    let expectedTotal = cartItems.reduce((sum, item) => sum + (Number(item.quantity) || 1), 0);
+  const observer = new MutationObserver(() => {
+    const expectedTotal = cartItems.reduce((sum, item) => sum + (Number(item.quantity) || 1), 0);
     if (badge.textContent !== String(expectedTotal)) {
       badge.textContent = expectedTotal;
     }

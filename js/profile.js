@@ -1,73 +1,182 @@
-import { auth, handleLogout } from './firebase-config.js';
+import { auth, db, handleLogout, syncCartBadge } from './firebase-config.js';
 import { onAuthStateChanged, updateProfile } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {
+  doc,
+  getDoc,
+  setDoc,
+  serverTimestamp,
+  collection,
+  query,
+  where,
+  getDocs
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-// Runs once profile.html finishes loading
+let currentUser = null;
+
 document.addEventListener('DOMContentLoaded', () => {
-  // Guard profile page: redirect to sign in if not authenticated
-  onAuthStateChanged(auth, (user) => {
+  const nameInput = document.getElementById('profile-fullname');
+  const emailInput = document.getElementById('profile-email');
+  const phoneInput = document.getElementById('profile-phone');
+  const displayNameEl = document.getElementById('display-name');
+  const displayEmailEl = document.getElementById('display-email');
+  const avatarInitialsEl = document.getElementById('avatar-initials');
+  const profileForm = document.getElementById('profile-form');
+  const logoutBtn = document.getElementById('logout-btn');
+
+  // Attach form submit listener once to avoid duplicate writes/alerts
+  if (profileForm) {
+    profileForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!currentUser) return;
+
+      const newName = nameInput ? nameInput.value.trim() : '';
+      const email = emailInput ? emailInput.value.trim() : (currentUser.email || '');
+      const rawPhone = phoneInput ? phoneInput.value.replace(/\D/g, '') : '';
+      const phoneValue = rawPhone ? Number(rawPhone) : null;
+
+      if (!newName) {
+        alert('Please enter your full name.');
+        return;
+      }
+
+      if (phoneValue !== null && !Number.isSafeInteger(phoneValue)) {
+        alert('Please enter a valid phone number.');
+        return;
+      }
+
+      try {
+        await updateProfile(currentUser, { displayName: newName });
+
+        const userRef = doc(db, 'users', currentUser.uid);
+        await setDoc(userRef, {
+          fullName: newName,
+          email: email,
+          phone: phoneValue,
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+
+        renderIdentityUI(newName, email, displayNameEl, displayEmailEl, avatarInitialsEl);
+        alert('Profile updated successfully!');
+      } catch (error) {
+        console.error('Profile update failed:', error);
+        alert('Failed to update profile: ' + error.message);
+      }
+    });
+  }
+
+  if (logoutBtn) {
+    logoutBtn.addEventListener('click', handleLogout);
+  }
+
+  // Auth guard without calling requireAuth() so #logout-btn stays intact
+  onAuthStateChanged(auth, async (user) => {
     if (!user) {
+      currentUser = null;
       window.location.href = 'Sign_in.html';
       return;
     }
 
-    // [GETS USER DATA] Read the signed-in user's name and email from their session
-    const fullName = user.displayName || 'Guitarist';
-    const email = user.email || 'user@guitarent.com';
+    currentUser = user;
 
-    // Locate the form inputs, headings, and avatar circle on profile.html
-    const nameInput = document.getElementById('profile-fullname');
-    const emailInput = document.getElementById('profile-email');
-    const displayName = document.getElementById('display-name');
-    const displayEmail = document.getElementById('display-email');
-    const avatarInitials = document.getElementById('avatar-initials');
+    const fallbackName = user.displayName || 'Guitarist';
+    const fallbackEmail = user.email || 'user@guitarent.com';
 
-    // [PUTS DATA OUT TO WEBSITE] Fill the profile inputs, display headers, and initial icon
-    if (nameInput) nameInput.value = fullName;
+    if (nameInput) nameInput.value = fallbackName;
     if (emailInput) {
-      emailInput.value = email;
+      emailInput.value = fallbackEmail;
       emailInput.readOnly = true;
     }
-    if (displayName) displayName.textContent = fullName;
-    if (displayEmail) displayEmail.textContent = email;
-    if (avatarInitials) avatarInitials.textContent = fullName.charAt(0).toUpperCase();
+    renderIdentityUI(fallbackName, fallbackEmail, displayNameEl, displayEmailEl, avatarInitialsEl);
 
-    // Update Cart Badge from localStorage
-    updateCartBadge();
+    // Sync cart badge from Firestore carts/{uid}
+    await syncCartBadge(user.uid);
 
-    // [SAVES UPDATED NAME & DISPLAYS IT] Handles saving changes when the profile form is submitted
-    const profileForm = document.getElementById('profile-form');
-    if (profileForm) {
-      profileForm.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const newName = nameInput.value.trim();
+    // Load saved profile fields from Firestore users/{uid}
+    await loadUserProfile(user.uid, nameInput, emailInput, phoneInput, displayNameEl, displayEmailEl, avatarInitialsEl);
 
-        try {
-          await updateProfile(user, { displayName: newName });
-          // Immediately update the displayed name and avatar letter on the page
-          if (displayName) displayName.textContent = newName;
-          if (avatarInitials) avatarInitials.textContent = newName.charAt(0).toUpperCase();
-          alert('Profile updated successfully!');
-        } catch (error) {
-          console.error("Profile update failed:", error);
-          alert("Failed to update profile: " + error.message);
-        }
-      });
-    }
-
-    // Logout Button Handler
-    const logoutBtn = document.getElementById('logout-btn');
-    if (logoutBtn) {
-      logoutBtn.addEventListener('click', handleLogout);
-    }
+    // Load user's order history from Firestore orders
+    await loadOrderHistory(user.uid);
   });
 });
 
-// ============================================================================
-// [PUTS DATA OUT TO WEBSITE] Reads localStorage cart and updates #cart-count
-// ============================================================================
-function updateCartBadge() {
-  const cart = JSON.parse(localStorage.getItem('guitarentCart')) || [];
-  const totalQty = cart.reduce((sum, item) => sum + item.quantity, 0);
-  const badge = document.getElementById('cart-count');
-  if (badge) badge.textContent = totalQty;
+function renderIdentityUI(name, email, displayNameEl, displayEmailEl, avatarInitialsEl) {
+  const safeName = name || 'Guitarist';
+  if (displayNameEl) displayNameEl.textContent = safeName;
+  if (displayEmailEl) displayEmailEl.textContent = email || '';
+  if (avatarInitialsEl) avatarInitialsEl.textContent = safeName.charAt(0).toUpperCase();
+}
+
+async function loadUserProfile(uid, nameInput, emailInput, phoneInput, displayNameEl, displayEmailEl, avatarInitialsEl) {
+  try {
+    const userRef = doc(db, 'users', uid);
+    const snap = await getDoc(userRef);
+    if (!snap.exists()) return;
+
+    const data = snap.data();
+    const resolvedName = data.fullName || (nameInput ? nameInput.value : 'Guitarist');
+    const resolvedEmail = data.email || (emailInput ? emailInput.value : '');
+
+    if (nameInput) nameInput.value = resolvedName;
+    if (emailInput && resolvedEmail) emailInput.value = resolvedEmail;
+    if (phoneInput) {
+      phoneInput.value = (data.phone !== null && data.phone !== undefined) ? String(data.phone) : '';
+    }
+
+    renderIdentityUI(resolvedName, resolvedEmail, displayNameEl, displayEmailEl, avatarInitialsEl);
+  } catch (error) {
+    console.error('Failed to load profile from Firestore:', error);
+  }
+}
+
+async function loadOrderHistory(uid) {
+  const ordersListEl = document.getElementById('orders-list');
+  if (!ordersListEl) return;
+
+  try {
+    const ordersQuery = query(collection(db, 'orders'), where('userId', '==', uid));
+    const querySnapshot = await getDocs(ordersQuery);
+
+    if (querySnapshot.empty) {
+      ordersListEl.innerHTML = '<p class="no-orders">No recent guitar rentals or purchases yet.</p>';
+      return;
+    }
+
+    const orders = [];
+    querySnapshot.forEach((docSnap) => {
+      orders.push({ id: docSnap.id, ...docSnap.data() });
+    });
+
+    // Sort newest first on the client so no composite Firestore index is required right away
+    orders.sort((a, b) => {
+      const aTime = a.createdAt?.toMillis ? a.createdAt.toMillis() : 0;
+      const bTime = b.createdAt?.toMillis ? b.createdAt.toMillis() : 0;
+      return bTime - aTime;
+    });
+
+    ordersListEl.innerHTML = '';
+    orders.forEach((order) => {
+      const card = document.createElement('div');
+      card.className = 'order-item-card';
+
+      const total = Number(order.totalAmount || 0).toLocaleString();
+      const status = order.status || 'Completed';
+      const itemCount = Array.isArray(order.items)
+        ? order.items.reduce((sum, item) => sum + (Number(item.quantity) || 1), 0)
+        : 0;
+
+      card.innerHTML = `
+        <div class="order-header">
+          <strong>Order #${order.id.slice(0, 8)}</strong>
+          <span class="order-status">${status}</span>
+        </div>
+        <p class="order-meta">Items: ${itemCount} · Total: $${total}</p>
+        ${order.shippingAddress ? `<p class="order-meta">Ship to: ${order.shippingAddress}</p>` : ''}
+      `;
+
+      ordersListEl.appendChild(card);
+    });
+  } catch (error) {
+    console.error('Failed to load orders:', error);
+    ordersListEl.innerHTML = '<p class="no-orders">Could not load order history right now.</p>';
+  }
 }

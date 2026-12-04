@@ -37,7 +37,7 @@ body {
   border-radius: 12px;
   padding: 32px;
   box-shadow: 0 4px 12px rgba(59, 36, 11, 0.15);
-}
+} 
 
 .logo {
   font-size: 28px;
@@ -49,7 +49,7 @@ body {
 }
 
 .logo:hover {
-  color: #d4a853;
+  color: #d4a853; 
 }
 
 .guitarent {
@@ -58,6 +58,9 @@ body {
   font-size: 28px;
   font-weight: bold;
   letter-spacing: 2px;
+}
+.guitarent:hover {
+color: #d4a853;
 }
 
 .nav-links {

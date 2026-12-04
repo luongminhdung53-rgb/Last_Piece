@@ -33,6 +33,15 @@
   <main class="product-container">
     <h1>Your Shopping Cart</h1>
 
+    <!-- Checkout Confirmation Banner -->
+    <div id="checkout-success-box" class="specs-box" style="display: none; text-align: center; padding: 30px; margin-bottom: 24px;">
+      <h3 style="color: #d4a853; margin-bottom: 10px;">Checkout Complete!</h3>
+      <p style="margin-bottom: 18px;">Your order has been saved and your cart is now empty.</p>
+      <a href="profile.html" class="add-to-cart-btn" style="display: inline-block; padding: 10px 24px; text-decoration: none;">
+        View Order History
+      </a>
+    </div>
+
     <!-- Empty Cart View -->
     <div id="empty-cart-msg" class="specs-box" style="text-align: center; padding: 40px; display: none;">
       <h3>Your cart is empty</h3>
@@ -42,6 +51,29 @@
     <!-- Active Cart View -->
     <div id="cart-items-container" style="margin-top: 20px;">
       <!-- Item Cards Injected Here -->
+    </div>
+
+    <!-- First-Time Shipping Details Form -->
+    <div id="shipping-form-box" class="specs-box" style="display: none; margin-top: 25px; padding: 25px;">
+      <h3 style="margin-bottom: 8px;">First-Time Delivery Details</h3>
+      <p style="margin-bottom: 16px; color: #d4a853; font-size: 14px;">
+        Saved once to your account so future checkouts skip this step.
+      </p>
+      <form id="shipping-details-form">
+        <div style="margin-bottom: 14px;">
+          <label for="checkout-phone" style="display: block; margin-bottom: 6px;">Phone Number</label>
+          <input type="tel" id="checkout-phone" placeholder="e.g. 912345678" required maxlength="15"
+            style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #5c3a16;">
+        </div>
+        <div style="margin-bottom: 18px;">
+          <label for="checkout-address" style="display: block; margin-bottom: 6px;">Shipping Address</label>
+          <input type="text" id="checkout-address" placeholder="Enter delivery address" required maxlength="120"
+            style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #5c3a16;">
+        </div>
+        <button type="submit" id="confirm-shipping-btn" class="add-to-cart-btn" style="padding: 12px 26px;">
+          Save Details & Place Order
+        </button>
+      </form>
     </div>
 
     <!-- Summary Box -->
