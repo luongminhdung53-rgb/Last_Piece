@@ -20,6 +20,9 @@ let cartItems = [];
 // Tracks whether a search filter is currently hiding brand/featured sections
 let isSearchFiltered = false;
 
+// Holds the latest catalog counts summary so Botpress can read it whenever ready
+let latestCatalogCounts = null;
+
 function detectBrand(guitarName, docId) {
   let text = `${guitarName || ''} ${docId || ''}`.toLowerCase();
   if (text.includes('gibson')) return 'Gibson';
@@ -39,6 +42,72 @@ function getAllGuitars() {
     ...kramerGuitars,
     ...prsGuitars
   ];
+}
+
+// Builds a summary object of total, per-brand, and featured guitar counts
+function buildCatalogSummary(totalDocs) {
+  let allGuitars = getAllGuitars();
+  return {
+    total: totalDocs,
+    byBrand: {
+      Gibson: gibsonGuitars.length,
+      Fender: fenderGuitars.length,
+      Epiphone: epiphoneGuitars.length,
+      Kramer: kramerGuitars.length,
+      PRS: prsGuitars.length
+    },
+    newArrivalsCount: allGuitars.filter(g => g.isNew).length,
+    bestSellersCount: allGuitars.filter(g => g.isBestSeller).length
+  };
+}
+
+// Syncs catalog counts to Botpress webchat user data (and window.guitarentCatalogCounts)
+// Syncs catalog counts to VdkEdgeWebchat user data (and window.guitarentCatalogCounts)
+function pushCatalogCountsToBotpress(summary) {
+  if (!summary) return;
+  latestCatalogCounts = summary;
+  window.guitarentCatalogCounts = summary;
+
+  const client =
+    (window.guitarentWebchat && window.guitarentWebchat.client) ||
+    (window.botpress && window.botpress.client) ||
+    null;
+
+  if (client && typeof client.setUserData === 'function') {
+    client.setUserData({ catalogCounts: summary });
+    console.log("Pushed catalogCounts via client.setUserData:", summary);
+  }
+
+  const webchatClient = window.botpress || window.guitarentWebchat;
+  if (webchatClient && typeof webchatClient.updateUser === 'function') {
+    webchatClient.updateUser({
+      data: { catalogCounts: summary }
+    });
+  }
+}
+
+window.syncGuitarentCatalogCounts = function () {
+  if (latestCatalogCounts || window.guitarentCatalogCounts) {
+    pushCatalogCountsToBotpress(latestCatalogCounts || window.guitarentCatalogCounts);
+  }
+};
+window.getGuitarentCatalogContextLine = function () {
+  const counts = window.guitarentCatalogCounts || latestCatalogCounts;
+  if (!counts || typeof counts.total !== "number") return "";
+
+  const brands = counts.byBrand || {};
+  const brandParts = Object.entries(brands).map(([name, qty]) => `${name}: ${qty}`);
+  const brandSummary = brandParts.length ? brandParts.join(", ") : "none listed";
+
+  return `[Live Guitarent Catalog Data — Total: ${counts.total}; By Brand: ${brandSummary}; New Arrivals: ${counts.newArrivalsCount ?? 0}; Best Sellers: ${counts.bestSellersCount ?? 0}]`;
+};
+// Re-syncs counts once Botpress finishes initializing if Firestore loaded first
+if (window.botpress && typeof window.botpress.on === 'function') {
+  window.botpress.on('webchat:initialized', () => {
+    if (latestCatalogCounts) {
+      pushCatalogCountsToBotpress(latestCatalogCounts);
+    }
+  });
 }
 
 // Makes sure price and quantity are always numbers (prevents string bugs like "1" + 1 = "11")
@@ -197,6 +266,10 @@ async function loadCatalogFromFirestore() {
 
     renderAllBrands();
     renderFeaturedSections();
+
+    let catalogSummary = buildCatalogSummary(totalDocs);
+    pushCatalogCountsToBotpress(catalogSummary);
+    console.log("Synced catalog counts for chatbot:", catalogSummary);
   } catch (error) {
     console.error("Failed to fetch guitars from Firestore:", error.code, error.message);
     alert("Database error: " + error.message);

@@ -58,14 +58,89 @@
   <script type="module" src="./js/weather.js"></script>
 
   <link rel="stylesheet" href="https://vdk-viber-runtime-prod.bot.botpress.host/edge/webchat.css" />
-<script src="https://vdk-viber-runtime-prod.bot.botpress.host/edge/webchat.js"></script>
-<script>
-  fetch("https://vdk-viber-runtime-prod.bot.botpress.host/edge/bots/2fc67363-a198-4fc2-b320-c03185921f8a/config")
+  <script src="https://vdk-viber-runtime-prod.bot.botpress.host/edge/webchat.js"></script>
+  <script>
+   fetch("https://vdk-viber-runtime-prod.bot.botpress.host/edge/bots/2fc67363-a198-4fc2-b320-c03185921f8a/config")
     .then((res) => res.json())
-    .then(({ webchat }) =>
-      VdkEdgeWebchat.mount({ ...webchat, mode: "bubble", baseUrl: "https://vdk-viber-runtime-prod.bot.botpress.host", botId: "2fc67363-a198-4fc2-b320-c03185921f8a" })
-    )
-</script>
+    .then(async ({ webchat }) => {
+      const webchatInstance = await VdkEdgeWebchat.mount({
+        ...webchat,
+        mode: "bubble",
+        baseUrl: "https://vdk-viber-runtime-prod.bot.botpress.host",
+        botId: "2fc67363-a198-4fc2-b320-c03185921f8a"
+      });
+
+      window.guitarentWebchat = webchatInstance;
+      if (!window.botpress && webchatInstance) {
+        window.botpress = webchatInstance;
+      }
+
+      if (typeof window.syncGuitarentCatalogCounts === "function") {
+        window.syncGuitarentCatalogCounts();
+      } else if (
+        window.guitarentCatalogCounts &&
+        webchatInstance &&
+        webchatInstance.client &&
+        typeof webchatInstance.client.setUserData === "function"
+      ) {
+        webchatInstance.client.setUserData({ catalogCounts: window.guitarentCatalogCounts });
+      }
+    });
+ document.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.shiftKey) return;
+  const target = event.target;
+  if (!target || target.tagName !== "TEXTAREA") return;
+
+  const contextLine =
+    typeof window.getGuitarentCatalogContextLine === "function"
+      ? window.getGuitarentCatalogContextLine()
+      : "";
+  if (!contextLine) return;
+
+  const rawText = target.value || "";
+  if (!rawText.trim() || rawText.includes("[Live Guitarent Catalog Data")) return;
+
+  if (/(how many|total|count|stock|available|catalog|brand|gibson|fender|epiphone|kramer|prs|new arrival|best seller)/i.test(rawText)) {
+    const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")?.set;
+    if (nativeSetter) {
+      nativeSetter.call(target, `${rawText.trim()}\n\n${contextLine}`);
+      target.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+}
+}, true);
+
+(function () {
+  const marker = "[Live Guitarent Catalog Data";
+
+  function cleanCatalogLinesInDom(root = document.body) {
+    if (!root) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      const val = node.nodeValue;
+      if (val && val.includes(marker)) {
+        node.nodeValue = val
+          .replace(/\n*\s*\[Live Guitarent Catalog Data[\s\S]*$/m, "")
+          .trimEnd();
+      }
+    }
+  }
+
+  const observer = new MutationObserver((mutations) => {
+    for (const mutation of mutations) {
+      for (const added of mutation.addedNodes) {
+        if (added.nodeType === Node.ELEMENT_NODE) {
+          cleanCatalogLinesInDom(added);
+        } else if (added.nodeType === Node.TEXT_NODE && added.nodeValue?.includes(marker)) {
+          cleanCatalogLinesInDom(added.parentElement || document.body);
+        }
+      }
+    }
+  });
+
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+})();
+  </script>
 </body>
 
 </html>
