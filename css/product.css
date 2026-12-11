@@ -12,32 +12,21 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 32px;
+  padding: 10px 50px;
   background-color: #5a3b1a;
   color: wheat;
   position: fixed;
   top: 0;
   left: 0;
   width: 100%;
+  box-sizing: border-box;
   z-index: 1000;
   gap: 16px;
 }
 
-.product-container {
-  max-width: 1100px;
-  margin: 30px auto;
-  padding: 0 20px;
+.guitarent {
+  margin-bottom: 0;
 }
-
-.product-wrapper {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 32px;
-  align-items: center;
-  border-radius: 12px;
-  padding: 32px;
-  box-shadow: 0 4px 12px rgba(59, 36, 11, 0.15);
-} 
 
 .logo {
   font-size: 28px;
@@ -45,44 +34,32 @@ body {
   letter-spacing: 2px;
   color: #f5deb3;
   text-decoration: none;
-  transition: 0.3s;
+  margin-top: -28px;
 }
 
 .logo:hover {
-  color: #d4a853; 
-}
-
-.guitarent {
-  margin: 0;
-  color: #f5deb3;
-  font-size: 28px;
-  font-weight: bold;
-  letter-spacing: 2px;
-}
-.guitarent:hover {
-color: #d4a853;
+  color: #d4a853;
 }
 
 .nav-links {
-  list-style: none;
   display: flex;
-  align-items: center;
-  gap: 20px;
+  list-style: none;
   margin: 0;
   padding: 0;
-  flex-wrap: wrap;
+}
+
+.nav-links li {
+  margin-left: 20px;
 }
 
 .nav-links a {
-  color: wheat;
   text-decoration: none;
-  font-size: 18px;
-  font-weight: 500;
+  color: wheat;
   transition: 0.3s;
+  font-size: 18px;
 }
 
-.nav-links a:hover,
-.nav-links a.active:hover {
+.nav-links a:hover {
   color: #d4a853;
 }
 
@@ -108,7 +85,6 @@ color: #d4a853;
   color: #3b240b;
 }
 
-#nav-auth-container a,
 #button {
   display: inline-block;
   padding: 8px 18px;
@@ -122,19 +98,141 @@ color: #d4a853;
   border: 2px solid transparent;
 }
 
-#nav-auth-container a:hover,
 #button:hover {
   background-color: #d4a853;
   color: #3b240b;
 }
-/* Product Container & Single Light-Brown Box */
+
+.weather {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 8px 8px;
+  background-color: rgb(0, 110, 255);
+  color: white;
+  text-decoration: none;
+  border-radius: 50%;
+  font-size: 16px;
+  font-weight: 600;
+  transition: 0.3s;
+  border: 2px solid transparent;
+  margin-right: -100px;
+}
+
+.search-icon-btn {
+  background: transparent;
+  border: none;
+  color: #d4a853;
+  font-size: 1.2rem;
+  cursor: pointer;
+  padding: 8px;
+  transition: transform 0.2s ease;
+}
+
+.search-icon-btn:hover {
+  transform: scale(1.1);
+  color: #fff;
+}
+
+.search-modal {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(0, 0, 0, 0.75);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 1000;
+  opacity: 1;
+  transition: opacity 0.3s ease;
+}
+
+.search-modal.hidden {
+  display: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.search-modal-content {
+  position: relative;
+  background: #3b240b;
+  padding: 30px;
+  border-radius: 12px;
+  width: 90%;
+  max-width: 500px;
+  box-shadow: 0 8px 25px rgba(0, 0, 0, 0.5);
+}
+
+.search-modal-content form {
+  display: flex;
+  gap: 10px;
+}
+
+.search-modal-content input {
+  flex: 1;
+  padding: 12px;
+  border-radius: 8px;
+  border: 1px solid #6b4725;
+  background-color: #2a1806;
+  color: #fff;
+  font-size: 1rem;
+  outline: none;
+}
+
+.search-modal-content input:focus {
+  border-color: #d4a853;
+}
+
+.search-modal-content button[type="submit"] {
+  padding: 12px 20px;
+  background: #d4a853;
+  color: #3b240b;
+  border: none;
+  border-radius: 8px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.close-search-btn {
+  position: absolute;
+  top: 8px;
+  right: 15px;
+  background: none;
+  border: none;
+  color: #d8c8b8;
+  font-size: 1.8rem;
+  cursor: pointer;
+}
+
+.close-search-btn:hover {
+  color: #fff;
+}
+
+/* Product Container & Two-Column Layout */
 .product-container {
   max-width: 1100px;
   margin: 30px auto;
   padding: 0 20px;
+  box-sizing: border-box;
 }
 
-.product-wrapper,
+.product-wrapper {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 32px;
+  align-items: center;
+  border-radius: 12px;
+  padding: 32px;
+  box-shadow: 0 4px 12px rgba(59, 36, 11, 0.15);
+  box-sizing: border-box;
+  background-color: #694207;
+  color: wheat;
+}
+
 .product-wrapper[data-brand="Gibson"] {
   background-color: #694207;
   color: wheat;
@@ -179,8 +277,10 @@ color: #d4a853;
   color: #f5deb3;
 }
 
+.product-image-box,
 .product-info-col {
   min-width: 0;
+  width: 100%;
 }
 
 .product-loading {
@@ -201,6 +301,7 @@ color: #d4a853;
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  box-sizing: border-box;
 }
 
 .product-detail-img {
@@ -208,6 +309,7 @@ color: #d4a853;
   height: 100%;
   object-fit: contain;
 }
+
 .brand-badge {
   display: inline-block;
   background-color: #3b240b;

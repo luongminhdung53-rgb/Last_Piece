@@ -10,7 +10,7 @@
 
 <body>
   <header>
-    <nav class="navbar" id="top_header">
+        <nav class="navbar" id="top_header">
       <a href="index.html" class="logo">
         <p class="guitarent">Guitarent</p>
       </a>
@@ -21,10 +21,26 @@
         <li><a href="index.html#Kramer">Kramer</a></li>
         <li><a href="index.html#PRS">PRS Guitars</a></li>
       </ul>
+
+      <a href="weather.html" class="weather">☁</a>
       <div class="nav-actions">
         <a href="cart.html" class="cart-btn"> Cart (<span id="cart-count">0</span>)</a>
         <div id="nav-auth-container">
           <a href="Sign_in.html" id="button">Sign In</a>
+        </div>
+        <button id="search-toggle-btn" class="search-icon-btn" title="Search Guitars">
+          <i class="fa-solid fa-magnifying-glass"></i>
+        </button>
+
+        <div id="search-modal" class="search-modal hidden">
+          <div class="search-modal-content">
+            <form id="search-form">
+              <input type="text" id="search-input" placeholder="Start typing what you are looking for"
+                autocomplete="off" />
+              <button type="submit" id="search-submit-btn">Search</button>
+            </form>
+            <button id="close-search-btn" class="close-search-btn">×</button>
+          </div>
         </div>
       </div>
     </nav>
