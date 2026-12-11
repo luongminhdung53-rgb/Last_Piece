@@ -17,6 +17,9 @@ let prsGuitars = [];
 // Array holding the current user's cart items ({ id, brand, name, price, img, quantity })
 let cartItems = [];
 
+// Tracks whether a search filter is currently hiding brand/featured sections
+let isSearchFiltered = false;
+
 function detectBrand(guitarName, docId) {
   let text = `${guitarName || ''} ${docId || ''}`.toLowerCase();
   if (text.includes('gibson')) return 'Gibson';
@@ -58,11 +61,8 @@ function syncLocalCartCache(items) {
 // [PUTS DATA OUT TO WEBSITE] Updates the Cart (X) badge in the navbar
 // ============================================================================
 function updateCartBadge(items = cartItems) {
-  // Sum up `quantity` across all cart items (defaults each item to 1 if missing)
   let totalQty = items.reduce((sum, item) => sum + (Number(item.quantity) || 1), 0);
-  // Find <span id="cart-count">0</span> inside index.html
   let badge = document.getElementById('cart-count');
-  // Put the calculated number into the DOM text so the user sees it
   if (badge) {
     badge.textContent = totalQty;
   }
@@ -74,9 +74,7 @@ function updateCartBadge(items = cartItems) {
 async function loadCartFromFirestore(uid) {
   if (!uid) return;
   try {
-    // Point to document "carts/<user.uid>" in Firestore
     let cartRef = doc(db, 'carts', uid);
-    // Fetch the document snapshot from Firestore
     let cartSnap = await getDoc(cartRef);
 
     if (cartSnap.exists()) {
@@ -86,9 +84,7 @@ async function loadCartFromFirestore(uid) {
       cartItems = [];
     }
 
-    // Keep localStorage in sync with this user's Firestore cart (or empty if none)
     syncLocalCartCache(cartItems);
-    // [PUTS DATA OUT TO WEBSITE] Refresh #cart-count with Firestore's cart total
     updateCartBadge(cartItems);
   } catch (error) {
     console.error("Failed to load user cart:", error.code, error.message);
@@ -120,20 +116,16 @@ document.addEventListener('DOMContentLoaded', () => {
   setupBrandNavLinks();
   setupChatWidget();
 
-  // Waits for Firebase Auth to confirm who is logged in (auth takes a moment on page load)
   onAuthStateChanged(auth, async (user) => {
-    // Reset any previous account's cached cart right away before loading the active user
     cartItems = [];
     syncLocalCartCache(cartItems);
     updateCartBadge(cartItems);
 
-    // Redirect to login page if nobody is signed in
     if (!user) {
       window.location.href = 'Sign_in.html';
       return;
     }
 
-    // [PUTS DATA OUT TO WEBSITE] Replaces "Sign In" button with user's name linking to profile.html
     let authContainer = document.getElementById('nav-auth-container');
     if (authContainer) {
       let displayName = user.displayName ? user.displayName.split(' ')[0] : user.email.split('@')[0];
@@ -144,7 +136,6 @@ document.addEventListener('DOMContentLoaded', () => {
       `;
     }
 
-    // Load this user's cart and guitar catalog from Firestore
     await loadCartFromFirestore(user.uid);
     await loadCatalogFromFirestore();
   });
@@ -155,14 +146,12 @@ document.addEventListener('DOMContentLoaded', () => {
 // ============================================================================
 async function loadCatalogFromFirestore() {
   try {
-    // Reset arrays before filling them with fresh Firestore data
     gibsonGuitars = [];
     fenderGuitars = [];
     epiphoneGuitars = [];
     kramerGuitars = [];
     prsGuitars = [];
 
-    // Maps each Firestore collection name to its matching local array
     let brandSources = [
       { name: 'Gibson', targetArray: gibsonGuitars },
       { name: 'Fender', targetArray: fenderGuitars },
@@ -173,14 +162,17 @@ async function loadCatalogFromFirestore() {
 
     let totalDocs = 0;
 
-    // Loop through each brand collection and fetch all documents inside it
     for (let source of brandSources) {
       let querySnapshot = await getDocs(collection(db, source.name));
       totalDocs += querySnapshot.size;
 
-      // Convert each Firestore document into a clean guitar object for the UI
       querySnapshot.docs.forEach((docSnap) => {
         let data = docSnap.data();
+
+        // Handles both boolean true and string "true" in Firestore
+        let isNewFlag = data.new === true || data.new === "true" || data.isNew === true || data.isNew === "true";
+        let isBestSellerFlag = data.bestSeller === true || data.bestSeller === "true" || data.isBestSeller === true || data.isBestSeller === "true";
+
         let guitarObj = {
           id: docSnap.id,
           brand: source.name,
@@ -188,8 +180,8 @@ async function loadCatalogFromFirestore() {
           price: Number(data.price) || 0,
           image: data.url || data.image || "",
           description: data.desc || data.description || "",
-          isNew: Boolean(data.new),
-          isBestSeller: Boolean(data.bestSeller)
+          isNew: isNewFlag,
+          isBestSeller: isBestSellerFlag
         };
 
         source.targetArray.push(guitarObj);
@@ -203,7 +195,6 @@ async function loadCatalogFromFirestore() {
       return;
     }
 
-    // [PUTS DATA OUT TO WEBSITE] Draw guitar cards onto the page once data is loaded
     renderAllBrands();
     renderFeaturedSections();
   } catch (error) {
@@ -216,18 +207,14 @@ async function loadCatalogFromFirestore() {
 // [PUTS DATA OUT TO WEBSITE] Creates DOM cards for one brand and inserts them
 // ============================================================================
 function renderBrandSection(brandName, guitarArray) {
-  // Locate the <section id="Gibson"> (etc.) in index.html
   let section = document.getElementById(brandName);
   if (!section) return;
 
-  // Locate <div class="product-grid"> inside that brand section
   let grid = section.querySelector('.product-grid');
   if (!grid) return;
 
-  // Clear old cards before rendering
   grid.innerHTML = '';
 
-  // Hide empty brand sections so the page doesn't show blank headers
   if (guitarArray.length === 0) {
     section.style.display = 'none';
     return;
@@ -235,11 +222,9 @@ function renderBrandSection(brandName, guitarArray) {
 
   section.style.display = 'block';
 
-  // Build a card element for each guitar and append it to .product-grid
   guitarArray.forEach((guitar) => {
     let card = document.createElement('div');
     card.className = 'product-card';
-    // Clicking a card saves the selected guitar and navigates to product.html
     card.addEventListener('click', () => selectProduct(guitar));
 
     let img = document.createElement('img');
@@ -275,7 +260,6 @@ function renderAllBrands() {
 function renderFeaturedSections() {
   let allGuitars = getAllGuitars();
 
-  // Helper that builds a featured card with a "NEW" or "HOT" badge
   let createFeaturedCard = (guitar, badgeText, badgeClass) => {
     let card = document.createElement('div');
     card.className = 'featured-card';
@@ -303,19 +287,22 @@ function renderFeaturedSections() {
     return card;
   };
 
-  // Put up to 4 "new: true" guitars into #new-arrivals-grid
+  let newItems = allGuitars.filter(g => g.isNew);
+  let hotItems = allGuitars.filter(g => g.isBestSeller);
+
+  // Logs the exact guitars matched so you can verify why each item appears
+  console.log(`New Arrivals (${newItems.length}):`, newItems.map(g => `${g.brand} - ${g.name}`));
+  console.log(`Best Sellers (${hotItems.length}):`, hotItems.map(g => `${g.brand} - ${g.name}`));
+
   let newArrivalsGrid = document.getElementById('new-arrivals-grid');
   if (newArrivalsGrid) {
     newArrivalsGrid.innerHTML = '';
-    let newItems = allGuitars.filter(g => g.isNew).slice(0, 4);
     newItems.forEach(g => newArrivalsGrid.appendChild(createFeaturedCard(g, 'NEW', 'badge-new')));
   }
 
-  // Put up to 4 "bestSeller: true" guitars into #best-sellers-grid
   let bestSellersGrid = document.getElementById('best-sellers-grid');
   if (bestSellersGrid) {
     bestSellersGrid.innerHTML = '';
-    let hotItems = allGuitars.filter(g => g.isBestSeller).slice(0, 4);
     hotItems.forEach(g => bestSellersGrid.appendChild(createFeaturedCard(g, 'HOT', 'badge-hot')));
   }
 }
@@ -347,7 +334,7 @@ function setupSearch() {
     });
   }
 
-if (searchForm) {
+  if (searchForm) {
     searchForm.addEventListener('submit', (e) => {
       e.preventDefault();
       let query = searchInput ? searchInput.value.toLowerCase().trim() : '';
@@ -372,7 +359,6 @@ if (searchForm) {
         PRS: prsGuitars
       };
 
-      // [PUTS DATA OUT TO WEBSITE] Re-renders each brand section with only matching guitars
       Object.entries(brandMap).forEach(([brandName, guitars]) => {
         let matches = guitars.filter(g =>
           g.name.toLowerCase().includes(query) ||
@@ -383,8 +369,6 @@ if (searchForm) {
     });
   }
 }
-
-let isSearchFiltered = false;
 
 function clearSearchFilter() {
   if (!isSearchFiltered) return;
@@ -419,6 +403,7 @@ function setupBrandNavLinks() {
     });
   });
 }
+
 function setupChatWidget() {
   let openChatBtn = document.getElementById('open-chat-btn');
   let closeChatBtn = document.getElementById('close-chat-btn');
