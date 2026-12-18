@@ -50,55 +50,63 @@
     <h1>Your Shopping Cart</h1>
 
     <!-- Checkout Confirmation Banner -->
-    <div id="checkout-success-box" class="specs-box" style="display: none; text-align: center; padding: 30px; margin-bottom: 24px;">
-      <h3 style="color: #d4a853; margin-bottom: 10px;">Checkout Complete!</h3>
-      <p style="margin-bottom: 18px;">Your order has been saved and your cart is now empty.</p>
-      <a href="profile.html" class="add-to-cart-btn" style="display: inline-block; padding: 10px 24px; text-decoration: none;">
+    <div id="checkout-success-box" class="specs-box is-hidden">
+      <h3>Checkout Complete!</h3>
+      <p>Your order has been saved and your cart is now empty.</p>
+      <a href="profile.html" class="add-to-cart-btn">
         View Order History
       </a>
     </div>
 
     <!-- Empty Cart View -->
-    <div id="empty-cart-msg" class="specs-box" style="text-align: center; padding: 40px; display: none;">
+    <div id="empty-cart-msg" class="specs-box is-hidden">
       <h3>Your cart is empty</h3>
-      <p style="margin-top: 10px; color: #d4a853;">Looks like you haven't added any guitars yet.</p>
+      <p>Looks like you haven't added any guitars yet.</p>
     </div>
 
     <!-- Active Cart View -->
-    <div id="cart-items-container" style="margin-top: 20px;">
+    <div id="cart-items-container">
       <!-- Item Cards Injected Here -->
     </div>
 
     <!-- First-Time Shipping Details Form -->
-    <div id="shipping-form-box" class="specs-box" style="display: none; margin-top: 25px; padding: 25px;">
-      <h3 style="margin-bottom: 8px;">First-Time Delivery Details</h3>
-      <p style="margin-bottom: 16px; color: #d4a853; font-size: 14px;">
+    <div id="shipping-form-box" class="specs-box is-hidden">
+      <h3>First-Time Delivery Details</h3>
+      <p>
         Saved once to your account so future checkouts skip this step.
       </p>
       <form id="shipping-details-form">
-        <div style="margin-bottom: 14px;">
-          <label for="checkout-phone" style="display: block; margin-bottom: 6px;">Phone Number</label>
-          <input type="tel" id="checkout-phone" placeholder="e.g. 912345678" required maxlength="15"
-            style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #5c3a16;">
+        <div class="checkout-field">
+          <label for="checkout-phone">Phone Number</label>
+          <input type="tel" id="checkout-phone" placeholder="e.g. 912345678" required maxlength="15">
         </div>
-        <div style="margin-bottom: 18px;">
-          <label for="checkout-address" style="display: block; margin-bottom: 6px;">Shipping Address</label>
-          <input type="text" id="checkout-address" placeholder="Enter delivery address" required maxlength="120"
-            style="width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #5c3a16;">
+        <div class="checkout-field">
+          <label for="checkout-address">Shipping Address</label>
+          <input type="text" id="checkout-address" placeholder="Enter delivery address" required maxlength="120">
         </div>
-        <button type="submit" id="confirm-shipping-btn" class="add-to-cart-btn" style="padding: 12px 26px;">
+        <button type="submit" id="confirm-shipping-btn" class="add-to-cart-btn">
           Save Details & Place Order
         </button>
       </form>
     </div>
 
     <!-- Summary Box -->
-    <div id="cart-summary" class="specs-box" style="margin-top: 30px; text-align: right; padding: 25px; display: none;">
-      <h3 style="font-size: 24px; color: wheat;">
-        Subtotal: <span id="cart-subtotal" style="color: #d4a853;">$0</span>
+    <div id="cart-summary" class="specs-box is-hidden">
+      <h3>
+        Subtotal: <span id="cart-subtotal">$0</span>
       </h3>
-      <button id="checkout-btn" class="add-to-cart-btn"
-        style="padding: 12px 30px; margin-top: 15px; max-width: 250px;">
+      <div class="custom-order-id-group">
+        <label for="custom-order-id">
+          Custom Order ID (optional)
+        </label>
+        <input
+          type="text"
+          id="custom-order-id"
+          placeholder="e.g. GIG-TOUR-01"
+          maxlength="24"
+        >
+      </div>
+      <button id="checkout-btn" class="add-to-cart-btn">
         Checkout 💳
       </button>
     </div>

@@ -5,13 +5,18 @@ import {
   getDoc,
   setDoc,
   collection,
-  addDoc,
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 let cartItems = [];
 let currentUser = null;
 let pendingOrderTotals = null;
+
+function setElementVisibility(el, visible) {
+  if (!el) return;
+  el.classList.toggle('is-hidden', !visible);
+  el.style.display = visible ? '' : 'none';
+}
 
 // Runs once cart.html finishes loading
 document.addEventListener('DOMContentLoaded', () => {
@@ -148,14 +153,14 @@ function renderCart() {
   if (!itemsContainer) return;
 
   if (cartItems.length === 0) {
-    if (emptyMsg) emptyMsg.style.display = 'block';
+    setElementVisibility(emptyMsg, true);
     itemsContainer.innerHTML = '';
-    if (summaryBox) summaryBox.style.display = 'none';
+    setElementVisibility(summaryBox, false);
     return;
   }
 
-  if (emptyMsg) emptyMsg.style.display = 'none';
-  if (summaryBox) summaryBox.style.display = 'block';
+  setElementVisibility(emptyMsg, false);
+  setElementVisibility(summaryBox, true);
 
   let subtotal = 0;
   itemsContainer.innerHTML = cartItems.map((item, index) => {
@@ -165,22 +170,22 @@ function renderCart() {
     subtotal += itemTotal;
 
     return `
-      <div class="product-wrapper" style="margin-bottom: 20px; grid-template-columns: 140px 1fr auto; align-items: center; padding: 20px;">
-        <div style="width: 120px; height: 120px; display: flex; align-items: center; justify-content: center; background: #3b240b; border-radius: 8px; padding: 10px;">
-          <img src="${imageSrc}" alt="${item.name}" style="max-width: 100%; max-height: 100%; object-fit: contain;">
+      <div class="product-wrapper">
+        <div>
+          <img src="${imageSrc}" alt="${item.name}">
         </div>
         <div>
           <span class="brand-badge">${item.brand || 'Guitar'}</span>
-          <h3 style="margin: 5px 0; font-size: 22px;">${item.name}</h3>
-          <p class="price-tag" style="font-size: 20px; margin: 0;">$${Number(item.price).toLocaleString()}</p>
+          <h3>${item.name}</h3>
+          <p class="price-tag">$${Number(item.price).toLocaleString()}</p>
         </div>
-        <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 12px;">
+        <div>
           <div class="quantity-selector">
-            <button onclick="window.changeItemQty(${index}, -1)">-</button>
+            <button type="button" onclick="window.changeItemQty(${index}, -1)">-</button>
             <input type="number" value="${qty}" readonly>
-            <button onclick="window.changeItemQty(${index}, 1)">+</button>
+            <button type="button" onclick="window.changeItemQty(${index}, 1)">+</button>
           </div>
-          <button onclick="window.removeCartItem(${index})" style="background-color: #840c0c; color: wheat; border: none; border-radius: 8px; padding: 8px 14px; font-weight: bold; cursor: pointer;">
+          <button type="button" onclick="window.removeCartItem(${index})">
             Remove
           </button>
         </div>
@@ -243,6 +248,19 @@ function resolveCustomerIdentity(userData = {}) {
   return { fullName, email };
 }
 
+function normalizeCustomOrderId(rawValue, fallbackDocId = '') {
+  const cleaned = String(rawValue || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9-_]/g, '')
+    .slice(0, 24);
+
+  if (cleaned) return cleaned;
+
+  const fallbackClean = String(fallbackDocId || '').replace(/[^a-zA-Z0-9]/g, '');
+  return fallbackClean ? `GT-${fallbackClean.slice(-6).toUpperCase()}` : 'ORD-UNKNOWN';
+}
+
 // ============================================================================
 // [GETS DATA FROM FIRESTORE] Checks "users/{uid}" for saved phone & address
 // ============================================================================
@@ -250,7 +268,7 @@ async function handleCheckoutClick() {
   if (!currentUser || cartItems.length === 0) return;
 
   const successBox = document.getElementById('checkout-success-box');
-  if (successBox) successBox.style.display = 'none';
+  setElementVisibility(successBox, false);
 
   try {
     const userRef = doc(db, 'users', currentUser.uid);
@@ -285,10 +303,8 @@ async function handleCheckoutClick() {
       });
     } else {
       const shippingBox = document.getElementById('shipping-form-box');
-      if (shippingBox) {
-        shippingBox.style.display = 'block';
-        shippingBox.scrollIntoView({ behavior: 'smooth' });
-      }
+      setElementVisibility(shippingBox, true);
+      shippingBox?.scrollIntoView({ behavior: 'smooth' });
     }
   } catch (error) {
     console.error("Checkout check failed:", error.code, error.message);
@@ -335,7 +351,7 @@ async function handleShippingSubmit(e) {
     }, { merge: true });
 
     const shippingBox = document.getElementById('shipping-form-box');
-    if (shippingBox) shippingBox.style.display = 'none';
+    setElementVisibility(shippingBox, false);
 
     const totals = pendingOrderTotals || getCartTotals();
     await finalizeOrder({
@@ -355,9 +371,13 @@ async function handleShippingSubmit(e) {
 // [WRITES DATA TO FIRESTORE] Creates order in "orders" and clears the cart
 // ============================================================================
 async function finalizeOrder({ fullName, email, phone, shippingAddress, totalAmount }) {
-  const ordersRef = collection(db, 'orders');
-  await addDoc(ordersRef, {
+  const customIdInput = document.getElementById('custom-order-id');
+  const orderRef = doc(collection(db, 'orders'));
+  const displayId = normalizeCustomOrderId(customIdInput?.value, orderRef.id);
+
+  await setDoc(orderRef, {
     userId: currentUser.uid,
+    displayId,
     fullName,
     email,
     phone,
@@ -368,15 +388,14 @@ async function finalizeOrder({ fullName, email, phone, shippingAddress, totalAmo
     createdAt: serverTimestamp()
   });
 
+  if (customIdInput) customIdInput.value = '';
   pendingOrderTotals = null;
   cartItems = [];
   await saveAndRender();
 
   const successBox = document.getElementById('checkout-success-box');
-  if (successBox) {
-    successBox.style.display = 'block';
-    successBox.scrollIntoView({ behavior: 'smooth' });
-  }
+  setElementVisibility(successBox, true);
+  successBox?.scrollIntoView({ behavior: 'smooth' });
 }
 
 function updateCartBadge() {

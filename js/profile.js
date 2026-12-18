@@ -24,6 +24,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const avatarInitialsEl = document.getElementById('avatar-initials');
   const profileForm = document.getElementById('profile-form');
   const logoutBtn = document.getElementById('logout-btn');
+  const ordersListEl = document.getElementById('orders-list');
 
   // ============================================================================
   // [WRITES DATA TO FIRESTORE] Saves profile changes to Auth and "users/{uid}"
@@ -139,6 +140,17 @@ async function loadUserProfile(uid, nameInput, emailInput, phoneInput, addressIn
 }
 
 // ============================================================================
+// [DISPLAY ID HELPER] Formats order IDs on the frontend without changing doc.id
+// ============================================================================
+function getDisplayOrderId(order = {}) {
+  if (order.displayId) return String(order.displayId);
+  if (order.orderCode) return String(order.orderCode);
+  const cleanId = String(order.id || '').replace(/[^a-zA-Z0-9]/g, '');
+  if (!cleanId) return 'ORD-UNKNOWN';
+  return `GT-${cleanId.slice(-6).toUpperCase()}`;
+}
+
+// ============================================================================
 // [GETS DATA FROM FIRESTORE & PUTS DATA OUT TO WEBSITE] Loads & shows orders
 // ============================================================================
 async function loadOrderHistory(uid) {
@@ -169,7 +181,9 @@ async function loadOrderHistory(uid) {
     orders.forEach((order) => {
       const card = document.createElement('div');
       card.className = 'order-item-card';
+      card.dataset.orderId = order.id;
 
+      const displayOrderId = getDisplayOrderId(order);
       const total = Number(order.totalAmount || 0).toLocaleString();
       const status = order.status || 'Completed';
       const itemCount = Array.isArray(order.items)
@@ -178,8 +192,10 @@ async function loadOrderHistory(uid) {
 
       card.innerHTML = `
         <div class="order-header">
-          <strong>Order #${order.id.slice(0, 8)}</strong>
-          <span class="order-status">${status}</span>
+          <strong>Order <span class="order-display-id">${displayOrderId}</span></strong>
+          <div class="order-actions">
+            <span class="order-status">${status}</span>
+          </div>
         </div>
         <p class="order-meta">Items: ${itemCount} · Total: $${total}</p>
         ${order.shippingAddress ? `<p class="order-meta">Ship to: ${order.shippingAddress}</p>` : ''}
