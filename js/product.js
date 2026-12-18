@@ -4,20 +4,26 @@ import {
   doc,
   getDoc,
   setDoc,
+  collection,
+  getDocs,
   serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const GUITAR_BRANDS = ['Gibson', 'Fender', 'Epiphone', 'Kramer', 'PRS'];
 
 let currentUser = null;
 let currentProduct = null;
 let cartItems = [];
 let selectedQty = 1;
 let feedbackTimer = null;
+let guitarCatalogCache = null;
 
 // Runs once product.html finishes loading
 document.addEventListener('DOMContentLoaded', () => {
   cartItems = [];
   updateCartBadge();
   setupQuantityControls();
+  setupDirectSearchRedirect();
 
   let addBtn = document.getElementById('add-to-cart-btn');
   if (addBtn) {
@@ -41,6 +47,87 @@ document.addEventListener('DOMContentLoaded', () => {
 
   loadProductFromFirestore();
 });
+
+// ============================================================================
+// [SEARCH REDIRECT] Jumps straight to product.html on exact/single guitar match
+// ============================================================================
+function normalizeSearchText(value = '') {
+  return String(value).toLowerCase().trim().replace(/\s+/g, ' ');
+}
+
+async function loadGuitarCatalogForSearch() {
+  if (Array.isArray(window.guitarentCatalog) && window.guitarentCatalog.length > 0) {
+    return window.guitarentCatalog;
+  }
+  if (guitarCatalogCache && guitarCatalogCache.length > 0) {
+    return guitarCatalogCache;
+  }
+
+  const items = [];
+  for (const brand of GUITAR_BRANDS) {
+    try {
+      const snap = await getDocs(collection(db, brand));
+      snap.forEach((docSnap) => {
+        const data = docSnap.data() || {};
+        items.push({
+          id: docSnap.id,
+          brand: data.brand || brand,
+          name: data.name || data.title || data.model || ''
+        });
+      });
+    } catch (error) {
+      console.warn(`[Search Redirect] Could not read collection "${brand}":`, error.code || error.message);
+    }
+  }
+
+  guitarCatalogCache = items;
+  window.guitarentCatalog = items;
+  return items;
+}
+
+function findDirectGuitarMatch(query, catalog = []) {
+  const q = normalizeSearchText(query);
+  if (!q || !Array.isArray(catalog) || catalog.length === 0) return null;
+
+  const exact = catalog.find((item) => {
+    const name = normalizeSearchText(item.name || item.title || '');
+    const id = normalizeSearchText(item.id || '');
+    return name === q || id === q;
+  });
+  if (exact) return exact;
+
+  const partials = catalog.filter((item) =>
+    normalizeSearchText(item.name || item.title || '').includes(q)
+  );
+  return partials.length === 1 ? partials[0] : null;
+}
+
+function setupDirectSearchRedirect() {
+  const searchForm = document.getElementById('search-form');
+  const searchInput = document.getElementById('search-input');
+  if (!searchForm || !searchInput) return;
+
+  // Warm the catalog cache in the background
+  loadGuitarCatalogForSearch();
+
+  searchForm.addEventListener('submit', async (e) => {
+    const query = searchInput.value.trim();
+    if (!query) return;
+
+    const catalog = await loadGuitarCatalogForSearch();
+    const match = findDirectGuitarMatch(query, catalog);
+    if (!match) return; // Let the normal search UI handle broader queries
+
+    e.preventDefault();
+    e.stopImmediatePropagation();
+
+    const brand = encodeURIComponent(match.brand || '');
+    const id = encodeURIComponent(match.id || '');
+    window.location.href = brand
+      ? `product.html?id=${id}&brand=${brand}`
+      : `product.html?id=${id}`;
+  }, true);
+}
 
 // ============================================================================
 // [PUTS DATA OUT TO WEBSITE] Updates navbar auth link (user name or Sign In)
@@ -148,7 +235,7 @@ async function loadProductFromFirestore() {
 
   let brandsToCheck = brandParam
     ? [brandParam]
-    : ['Gibson', 'Fender', 'Epiphone', 'Kramer', 'PRS'];
+    : GUITAR_BRANDS;
 
   try {
     for (let brandName of brandsToCheck) {

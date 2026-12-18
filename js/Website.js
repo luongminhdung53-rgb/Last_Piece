@@ -44,6 +44,24 @@ function getAllGuitars() {
   ];
 }
 
+function normalizeSearchText(value = '') {
+  return String(value).toLowerCase().trim().replace(/\s+/g, ' ');
+}
+
+function findDirectGuitarMatch(query, allMatches = []) {
+  const q = normalizeSearchText(query);
+  if (!q || !Array.isArray(allMatches) || allMatches.length === 0) return null;
+
+  const exactMatch = allMatches.find((guitar) => {
+    const name = normalizeSearchText(guitar.name || '');
+    const id = normalizeSearchText(guitar.id || '');
+    return name === q || id === q;
+  });
+  if (exactMatch) return exactMatch;
+
+  return allMatches.length === 1 ? allMatches[0] : null;
+}
+
 // Builds a summary object of total, per-brand, and featured guitar counts
 function buildCatalogSummary(totalDocs) {
   let allGuitars = getAllGuitars();
@@ -62,7 +80,6 @@ function buildCatalogSummary(totalDocs) {
 }
 
 // Syncs catalog counts to Botpress webchat user data (and window.guitarentCatalogCounts)
-// Syncs catalog counts to VdkEdgeWebchat user data (and window.guitarentCatalogCounts)
 function pushCatalogCountsToBotpress(summary) {
   if (!summary) return;
   latestCatalogCounts = summary;
@@ -91,6 +108,7 @@ window.syncGuitarentCatalogCounts = function () {
     pushCatalogCountsToBotpress(latestCatalogCounts || window.guitarentCatalogCounts);
   }
 };
+
 window.getGuitarentCatalogContextLine = function () {
   const counts = window.guitarentCatalogCounts || latestCatalogCounts;
   if (!counts || typeof counts.total !== "number") return "";
@@ -101,6 +119,7 @@ window.getGuitarentCatalogContextLine = function () {
 
   return `[Live Guitarent Catalog Data — Total: ${counts.total}; By Brand: ${brandSummary}; New Arrivals: ${counts.newArrivalsCount ?? 0}; Best Sellers: ${counts.bestSellersCount ?? 0}]`;
 };
+
 // Re-syncs counts once Botpress finishes initializing if Firestore loaded first
 if (window.botpress && typeof window.botpress.on === 'function') {
   window.botpress.on('webchat:initialized', () => {
@@ -257,6 +276,7 @@ async function loadCatalogFromFirestore() {
       });
     }
 
+    window.guitarentCatalog = getAllGuitars();
     console.log("Firestore returned total documents count:", totalDocs);
 
     if (totalDocs === 0) {
@@ -363,7 +383,6 @@ function renderFeaturedSections() {
   let newItems = allGuitars.filter(g => g.isNew);
   let hotItems = allGuitars.filter(g => g.isBestSeller);
 
-  // Logs the exact guitars matched so you can verify why each item appears
   console.log(`New Arrivals (${newItems.length}):`, newItems.map(g => `${g.brand} - ${g.name}`));
   console.log(`Best Sellers (${hotItems.length}):`, hotItems.map(g => `${g.brand} - ${g.name}`));
 
@@ -410,7 +429,8 @@ function setupSearch() {
   if (searchForm) {
     searchForm.addEventListener('submit', (e) => {
       e.preventDefault();
-      let query = searchInput ? searchInput.value.toLowerCase().trim() : '';
+      let rawQuery = searchInput ? searchInput.value.trim() : '';
+      let query = rawQuery.toLowerCase();
 
       if (searchModal) searchModal.classList.add('hidden');
 
@@ -421,9 +441,6 @@ function setupSearch() {
         return;
       }
 
-      isSearchFiltered = true;
-      if (featuredSection) featuredSection.style.display = 'none';
-
       let brandMap = {
         Gibson: gibsonGuitars,
         Fender: fenderGuitars,
@@ -432,11 +449,28 @@ function setupSearch() {
         PRS: prsGuitars
       };
 
+      let matchesByBrand = {};
+      let allMatches = [];
+
       Object.entries(brandMap).forEach(([brandName, guitars]) => {
         let matches = guitars.filter(g =>
           g.name.toLowerCase().includes(query) ||
           g.brand.toLowerCase().includes(query)
         );
+        matchesByBrand[brandName] = matches;
+        allMatches.push(...matches);
+      });
+
+      let directMatch = findDirectGuitarMatch(rawQuery, allMatches);
+      if (directMatch) {
+        selectProduct(directMatch);
+        return;
+      }
+
+      isSearchFiltered = true;
+      if (featuredSection) featuredSection.style.display = 'none';
+
+      Object.entries(matchesByBrand).forEach(([brandName, matches]) => {
         renderBrandSection(brandName, matches);
       });
     });
