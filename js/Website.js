@@ -23,6 +23,15 @@ let isSearchFiltered = false;
 // Holds the latest catalog counts summary so Botpress can read it whenever ready
 let latestCatalogCounts = null;
 
+const BRAND_SECTIONS = {
+  gibson: 'Gibson',
+  fender: 'Fender',
+  epiphone: 'Epiphone',
+  kramer: 'Kramer',
+  prs: 'PRS',
+  'prs guitars': 'PRS'
+};
+
 function detectBrand(guitarName, docId) {
   let text = `${guitarName || ''} ${docId || ''}`.toLowerCase();
   if (text.includes('gibson')) return 'Gibson';
@@ -46,6 +55,30 @@ function getAllGuitars() {
 
 function normalizeSearchText(value = '') {
   return String(value).toLowerCase().trim().replace(/\s+/g, ' ');
+}
+
+function detectSearchedBrand(query = '') {
+  const q = normalizeSearchText(query);
+  if (!q) return null;
+  if (BRAND_SECTIONS[q]) return BRAND_SECTIONS[q];
+
+  const matchedKey = Object.keys(BRAND_SECTIONS).find((key) => q.includes(key));
+  return matchedKey ? BRAND_SECTIONS[matchedKey] : null;
+}
+
+function scrollToBrandLogo(brandName) {
+  const section = document.getElementById(brandName);
+  if (!section) return;
+
+  const logo = section.querySelector('.brand-logo') || section;
+  const header = document.getElementById('top_header');
+  const headerOffset = (header ? header.offsetHeight : 80) + 20;
+  const targetY = logo.getBoundingClientRect().top + window.scrollY - headerOffset;
+
+  window.scrollTo({
+    top: Math.max(0, targetY),
+    behavior: 'smooth'
+  });
 }
 
 function findDirectGuitarMatch(query, allMatches = []) {
@@ -467,12 +500,23 @@ function setupSearch() {
         return;
       }
 
+      let matchedBrand = detectSearchedBrand(rawQuery);
+
       isSearchFiltered = true;
       if (featuredSection) featuredSection.style.display = 'none';
 
-      Object.entries(matchesByBrand).forEach(([brandName, matches]) => {
-        renderBrandSection(brandName, matches);
+      Object.entries(brandMap).forEach(([brandName, guitars]) => {
+        if (matchedBrand) {
+          // Single out only the searched brand and keep its guitars rendered
+          renderBrandSection(brandName, brandName === matchedBrand ? guitars : []);
+        } else {
+          renderBrandSection(brandName, matchesByBrand[brandName]);
+        }
       });
+
+      if (matchedBrand) {
+        scrollToBrandLogo(matchedBrand);
+      }
     });
   }
 }
