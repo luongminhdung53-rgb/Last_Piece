@@ -553,6 +553,23 @@ function setupBrandNavLinks() {
       }
     });
   });
+
+  // Reset search filter and return to #hero when clicking the Guitarent logo
+  let logoLink = document.querySelector('a.logo[href="#hero"], a.logo');
+  if (logoLink) {
+    logoLink.addEventListener('click', (e) => {
+      if (!isSearchFiltered) return;
+      e.preventDefault();
+      clearSearchFilter();
+
+      let heroSection = document.getElementById('hero');
+      if (heroSection) {
+        heroSection.scrollIntoView({ behavior: 'smooth' });
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    });
+  }
 }
 
 function setupChatWidget() {
